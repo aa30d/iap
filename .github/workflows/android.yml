@@ -48,6 +48,27 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
+      - name: Define log-annotation helper
+        run: |
+          cat > /tmp/emit_annotations.sh <<'EOF'
+          #!/usr/bin/env bash
+          # Emits Gradle error lines as ::error:: workflow commands so they show up as
+          # check-run annotations (visible without downloading logs).
+          LOG="$1"; TAG="$2"
+          count=0
+          while IFS= read -r line; do
+            escaped=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r//g')
+            echo "::error title=${TAG}::$escaped"
+            count=$((count+1))
+            [ $count -ge 40 ] && break
+          done < <(grep -E "^e: |error:|FAILED|Execution failed|Caused by:|What went wrong|> Task .* FAILED|Unresolved reference|^\* Try|Could not (resolve|find|GET)" "$LOG" | awk '!seen[$0]++' | head -n 40)
+          echo "---- tail of $LOG ----"
+          tail -n 25 "$LOG"
+          echo "emit_annotations done"
+          EOF
+          chmod +x /tmp/emit_annotations.sh
+          sudo ln -sf /tmp/emit_annotations.sh /usr/local/bin/emit_annotations
+
       - name: JVM unit tests (billing-core + app)
         id: tests
         run: |
@@ -55,14 +76,7 @@ jobs:
           ./gradlew --console=plain :billing-core:test :app:testDebugUnitTest --stacktrace > /tmp/gradle-tests.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            {
-              echo "## JVM unit tests failed (exit $code)"
-              echo '```text'
-              grep -n -E "^e: |error:|FAILED|Execution failed|Caused by|What went wrong|> Task .* FAILED|^\* Try" /tmp/gradle-tests.log | head -n 120
-              echo '--- tail ---'
-              tail -n 80 /tmp/gradle-tests.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            emit_annotations /tmp/gradle-tests.log "tests"
             exit $code
           fi
 
@@ -73,14 +87,7 @@ jobs:
           ./gradlew --console=plain :app:assembleDebug --stacktrace > /tmp/gradle-assemble.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            {
-              echo "## assembleDebug failed (exit $code)"
-              echo '```text'
-              grep -n -E "^e: |error:|FAILED|Execution failed|Caused by|What went wrong|> Task .* FAILED|^\* Try" /tmp/gradle-assemble.log | head -n 120
-              echo '--- tail ---'
-              tail -n 80 /tmp/gradle-assemble.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            emit_annotations /tmp/gradle-assemble.log "assemble"
             exit $code
           fi
 
