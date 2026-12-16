@@ -52,7 +52,7 @@ jobs:
         id: tests
         run: |
           set +e
-          ./gradlew --console=plain :billing-core:test :app:testDebugUnitTest --stacktrace > /tmp/gradle-tests.log 2>&1
+          ./gradlew --console=plain :billing-core:test :app:testStandardDebugUnitTest :app:testSidecarDebugUnitTest --stacktrace > /tmp/gradle-tests.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
             bash .github/scripts/emit_annotations.sh /tmp/gradle-tests.log tests

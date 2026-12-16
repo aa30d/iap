@@ -87,7 +87,7 @@ repository in Android Studio, or from a shell:
 ```bash
 ./gradlew :billing-core:test          # 33 core checks, no Android SDK needed for the logic
 ./gradlew :app:assembleDebug          # builds standard + sidecar debug APKs
-./gradlew :app:testDebugUnitTest      # app JVM tests
+./gradlew :app:testStandardDebugUnitTest :app:testSidecarDebugUnitTest   # app JVM tests
 ```
 
 The debug build is self-contained: it ships a throwaway dev key pair in
