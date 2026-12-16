@@ -63,9 +63,14 @@ class KeySettingsStore(context: Context) {
     fun load(): KeySettings = KeySettings(
         trustedPublicKey = prefs.getString(KEY_TRUSTED_PUBLIC, "").orEmpty(),
         source = when (prefs.getString(KEY_SOURCE, null)) {
+            // Explicit tokens (not class names) so R8 obfuscation cannot change them.
+            SOURCE_CAFE_BAZAAR -> KeySource.CafeBazaar
+            SOURCE_TEST_KEY_OVERRIDE -> KeySource.TestKeyOverride
+            SOURCE_CUSTOM -> KeySource.Custom(prefs.getString(KEY_CUSTOM_LABEL, "custom").orEmpty())
+            null -> KeySource.CafeBazaar
+            // Older installs stored `KeySource::class.simpleName`; accept those too.
             KeySource.CafeBazaar::class.simpleName -> KeySource.CafeBazaar
             KeySource.TestKeyOverride::class.simpleName -> KeySource.TestKeyOverride
-            null -> KeySource.CafeBazaar
             else -> KeySource.Custom(prefs.getString(KEY_CUSTOM_LABEL, "custom").orEmpty())
         },
         algorithm = prefs.getString(KEY_ALGORITHM, VerificationKeyConfig.DEFAULT_ALGORITHM)
@@ -77,7 +82,7 @@ class KeySettingsStore(context: Context) {
     fun save(settings: KeySettings) {
         val editor = prefs.edit()
             .putString(KEY_TRUSTED_PUBLIC, settings.trustedPublicKey)
-            .putString(KEY_SOURCE, settings.source::class.simpleName)
+            .putString(KEY_SOURCE, settings.source.storageToken())
             .putString(
                 KEY_CUSTOM_LABEL,
                 (settings.source as? KeySource.Custom)?.label.orEmpty(),
@@ -88,8 +93,17 @@ class KeySettingsStore(context: Context) {
         editor.apply()
     }
 
+    private fun KeySource.storageToken(): String = when (this) {
+        KeySource.CafeBazaar -> SOURCE_CAFE_BAZAAR
+        KeySource.TestKeyOverride -> SOURCE_TEST_KEY_OVERRIDE
+        is KeySource.Custom -> SOURCE_CUSTOM
+    }
+
     companion object {
         const val PREFS_NAME = "billing_settings"
+        private const val SOURCE_CAFE_BAZAAR = "cafe_bazaar"
+        private const val SOURCE_TEST_KEY_OVERRIDE = "test_key_override"
+        private const val SOURCE_CUSTOM = "custom"
         private const val KEY_TRUSTED_PUBLIC = "trusted_public_key"
         private const val KEY_SOURCE = "key_source"
         private const val KEY_CUSTOM_LABEL = "key_custom_label"

@@ -27,6 +27,22 @@ val bazaarPublicKey: String = (
         ?: ""
     ).trim()
 
+/**
+ * Release signing is optional and supplied through keystore.properties or environment
+ * variables (CI secrets):
+ *   RELEASE_KEYSTORE_FILE, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
+ *
+ * When no release keystore is configured, `assembleRelease` produces an unsigned APK
+ * unless `-PfallbackReleaseSigningToDebug=true` is passed, in which case the debug key is
+ * used so CI artifacts stay directly installable. Release builds never bundle the dev
+ * signing key asset regardless of this setting.
+ */
+val releaseKeystorePath: String? = (
+    localProps.getProperty("RELEASE_KEYSTORE_FILE") ?: System.getenv("RELEASE_KEYSTORE_FILE")
+    )?.takeIf { it.isNotBlank() }
+val fallbackReleaseSigningToDebug: Boolean =
+    (project.findProperty("fallbackReleaseSigningToDebug") as String?)?.toBoolean() ?: false
+
 fun escapeBuildConfig(value: String): String =
     value.replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -49,6 +65,20 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystorePath)
+                storePassword = localProps.getProperty("RELEASE_KEYSTORE_PASSWORD")
+                    ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+                    ?: System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+                    ?: System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // The debug variant ships a throwaway dev key pair (app/src/debug/assets) so the
@@ -62,6 +92,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = when {
+                releaseKeystorePath != null -> signingConfigs.getByName("release")
+                // CI opt-in: debug-sign release artifacts when no release keystore secret exists.
+                fallbackReleaseSigningToDebug -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 

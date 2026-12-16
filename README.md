@@ -74,7 +74,7 @@ app/                              Android application (Compose + Room + ViewMode
 
 docs/KEY_CONFIGURATION.md         How to configure keys and manage entitlements
 docs/ARCHITECTURE.md              Data flow, verification pipeline, threat model
-.github/workflows/android.yml     CI: unit tests + assembleDebug + lint
+.github/workflows/android.yml     CI: unit tests + debug/release APKs + artifact upload
 ```
 
 ---
@@ -87,6 +87,7 @@ repository in Android Studio, or from a shell:
 ```bash
 ./gradlew :billing-core:test          # 33 core checks, no Android SDK needed for the logic
 ./gradlew :app:assembleDebug          # builds standard + sidecar debug APKs
+./gradlew :app:assembleRelease        # builds release APKs (R8/minified)
 ./gradlew :app:testStandardDebugUnitTest :app:testSidecarDebugUnitTest   # app JVM tests
 ```
 
@@ -251,5 +252,28 @@ same limitation TrivialDrive documents).
   accept, plus tampering/corruption/foreign-key/malformed-input cases. The same checks run
   under JUnit via `SelfTestJUnit4` (`./gradlew :billing-core:test`).
 - `app` has JVM tests for the pure key-settings logic (`KeySettingsTest`).
-- `.github/workflows/android.yml` runs both test tasks, assembles both debug APKs, and
-  runs lint on every push.
+- `.github/workflows/android.yml` runs both test tasks, assembles **debug and release**
+  APKs for both flavors, runs lint, and uploads them as workflow artifacts:
+  - `debug-apks` - `app-standard-debug.apk`, `app-sidecar-debug.apk`
+  - `release-apks` - `app-standard-release.apk`, `app-sidecar-release.apk`
+  - `build-logs` - Gradle logs, test reports, lint HTML
+
+### Release signing in CI
+
+`assembleRelease` signs with a real release keystore when one is configured, otherwise the
+workflow passes `-PfallbackReleaseSigningToDebug=true` so release APKs are signed with the
+debug key and stay installable. To use a real release keystore, add these repository
+secrets (the workflow wires them into `keystore.properties`-equivalent env vars that
+`app/build.gradle.kts` reads):
+
+| Secret | Meaning |
+| --- | --- |
+| `RELEASE_KEYSTORE_B64` | base64 of the `.jks`/`.keystore` file (preferred; decoded to `$RUNNER_TEMP/signing/release.keystore`) |
+| `RELEASE_KEYSTORE_FILE` | path to the keystore if you provide it another way |
+| `RELEASE_KEYSTORE_PASSWORD` | keystore password |
+| `RELEASE_KEY_ALIAS` | key alias |
+| `RELEASE_KEY_PASSWORD` | key password |
+
+Locally, put the same values in `keystore.properties` (plus `BAZAAR_PUBLIC_KEY=...`).
+Release APKs are R8-minified (`isMinifyEnabled = true`, `isShrinkResources = true`) and
+never include the debug signing key asset.

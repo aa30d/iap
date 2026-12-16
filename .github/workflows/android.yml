@@ -12,12 +12,19 @@ concurrency:
 
 jobs:
   build:
-    name: Assemble debug + unit tests
+    name: Build debug + release APKs, run tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
       ANDROID_HOME: /usr/local/lib/android/sdk
+      # Optional release signing (configure as repository secrets). When absent the
+      # workflow falls back to debug signing so release artifacts stay installable.
+      RELEASE_KEYSTORE_FILE: ${{ secrets.RELEASE_KEYSTORE_FILE }}
+      RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+      RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -48,6 +55,25 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
+      - name: Decode release keystore (optional)
+        if: ${{ env.RELEASE_KEYSTORE_B64 != '' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$RELEASE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+          echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/signing/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Choose release signing mode
+        id: signing
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_FILE" ] && [ -f "$RELEASE_KEYSTORE_FILE" ]; then
+            echo "mode=release-keystore" >> "$GITHUB_OUTPUT"
+            echo "gradle_args=" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug-fallback" >> "$GITHUB_OUTPUT"
+            echo "gradle_args=-PfallbackReleaseSigningToDebug=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Release signing: $(cat "$GITHUB_OUTPUT" | tr '\n' ' ')"
+
       - name: JVM unit tests (billing-core + app)
         id: tests
         run: |
@@ -60,18 +86,49 @@ jobs:
           fi
 
       - name: Assemble debug APKs (standard + sidecar)
-        id: assemble
+        id: assemble_debug
         run: |
           set +e
-          ./gradlew --console=plain :app:assembleDebug --stacktrace > /tmp/gradle-assemble.log 2>&1
+          ./gradlew --console=plain :app:assembleDebug --stacktrace > /tmp/gradle-assemble-debug.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            bash .github/scripts/emit_annotations.sh /tmp/gradle-assemble.log assemble
+            bash .github/scripts/emit_annotations.sh /tmp/gradle-assemble-debug.log assemble-debug
+            exit $code
+          fi
+
+      - name: Assemble release APKs (standard + sidecar)
+        id: assemble_release
+        run: |
+          set +e
+          ./gradlew --console=plain :app:assembleRelease ${{ steps.signing.outputs.gradle_args }} --stacktrace > /tmp/gradle-assemble-release.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            bash .github/scripts/emit_annotations.sh /tmp/gradle-assemble-release.log assemble-release
             exit $code
           fi
 
       - name: Lint (report only)
         run: ./gradlew --console=plain :app:lintDebug > /tmp/gradle-lint.log 2>&1 || true
+
+      - name: Stage APKs
+        id: stage
+        run: |
+          mkdir -p artifacts/debug artifacts/release
+          find app/build/outputs/apk -name '*.apk' -print | sort
+          # Flavored builds output to outputs/apk/<flavor>/<buildType>/.
+          find app/build/outputs/apk -path '*/debug/*.apk' -exec cp -v {} artifacts/debug/ \;
+          find app/build/outputs/apk -path '*/release/*.apk' -exec cp -v {} artifacts/release/ \;
+          echo "debug_count=$(find artifacts/debug -name '*.apk' | wc -l)" >> "$GITHUB_OUTPUT"
+          echo "release_count=$(find artifacts/release -name '*.apk' | wc -l)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Build artifacts"
+            echo "- Signing mode: **${{ steps.signing.outputs.mode }}**"
+            echo "- Debug APKs: $(find artifacts/debug -name '*.apk' | wc -l)"
+            echo "- Release APKs: $(find artifacts/release -name '*.apk' | wc -l)"
+            echo '```text'
+            find artifacts -name '*.apk' -exec ls -lh {} \; | awk '{print $9, $5}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs and reports
         if: always()
@@ -90,5 +147,13 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: debug-apks
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
+          path: artifacts/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload release APKs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-apks
+          path: artifacts/release/*.apk
+          if-no-files-found: warn
