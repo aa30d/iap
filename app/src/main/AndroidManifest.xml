@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      No INTERNET permission on purpose: this billing client is offline-first. Entitlements
+      are verified locally against the configured RSA public key and stored in a private
+      Room database. If you later add server-side receipt validation, add the permission in
+      your own module rather than here.
+
+      allowBackup=false: the local purchase ledger must not be restored from a cloud backup
+      onto another device (that would let a copied ledger grant entitlements elsewhere).
+    -->
+    <application
+        android:name="com.farsitel.bazaar.app.IapApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LocalIap">
+
+        <activity
+            android:name="com.farsitel.bazaar.app.ui.MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LocalIap"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

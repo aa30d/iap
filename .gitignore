@@ -1,0 +1,36 @@
+# Gradle
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local machine configuration
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+
+# Kotlin
+.kotlin/
+
+# Android build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+app/release/
+app/debug/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Never commit production keystores or real store private keys.
+*.jks
+*.keystore
+production_*.pem

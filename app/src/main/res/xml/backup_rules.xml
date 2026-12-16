@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Used on Android 11 and below. The ledger database and billing prefs are excluded
+     so a cloud backup restore can never carry entitlements to another device. -->
+<full-backup-content>
+    <exclude domain="database" path="ledger.db" />
+    <exclude domain="database" path="ledger.db-wal" />
+    <exclude domain="database" path="ledger.db-shm" />
+    <exclude domain="sharedpref" path="billing_settings.xml" />
+</full-backup-content>
