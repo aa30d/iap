@@ -49,21 +49,51 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: JVM unit tests (billing-core + app)
-        run: ./gradlew :billing-core:test :app:testDebugUnitTest --stacktrace
+        id: tests
+        run: |
+          set +e
+          ./gradlew --console=plain :billing-core:test :app:testDebugUnitTest --stacktrace > /tmp/gradle-tests.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "## JVM unit tests failed (exit $code)"
+              echo '```text'
+              grep -n -E "^e: |error:|FAILED|Execution failed|Caused by|What went wrong|> Task .* FAILED|^\* Try" /tmp/gradle-tests.log | head -n 120
+              echo '--- tail ---'
+              tail -n 80 /tmp/gradle-tests.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit $code
+          fi
 
       - name: Assemble debug APKs (standard + sidecar)
-        run: ./gradlew :app:assembleDebug --stacktrace
+        id: assemble
+        run: |
+          set +e
+          ./gradlew --console=plain :app:assembleDebug --stacktrace > /tmp/gradle-assemble.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "## assembleDebug failed (exit $code)"
+              echo '```text'
+              grep -n -E "^e: |error:|FAILED|Execution failed|Caused by|What went wrong|> Task .* FAILED|^\* Try" /tmp/gradle-assemble.log | head -n 120
+              echo '--- tail ---'
+              tail -n 80 /tmp/gradle-assemble.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit $code
+          fi
 
       - name: Lint (report only)
-        run: ./gradlew :app:lintDebug --stacktrace
-        continue-on-error: true
+        run: ./gradlew --console=plain :app:lintDebug > /tmp/gradle-lint.log 2>&1 || true
 
-      - name: Upload test reports
+      - name: Upload logs and reports
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: test-reports
+          name: build-logs
           path: |
+            /tmp/gradle-*.log
             billing-core/build/reports/tests/
             app/build/reports/tests/
             app/build/reports/lint-results-*.html
